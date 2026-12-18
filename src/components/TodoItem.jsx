@@ -1,74 +1,9 @@
-import React, { Component } from 'react';
+import React, { Component, useRef } from 'react';
 import PropTypes from 'prop-types';
 
-//react-dnd imports
-import { findDOMNode } from 'react-dom';
-import { DragSource, DropTarget } from 'react-dnd';
+import { useDrag, useDrop } from 'react-dnd';
 import ItemTypes from './ItemTypes';
-import flow from 'lodash/flow';
-
-//component imports
 import EditModal from './EditModal';
-
-const todoSource = {
-	beginDrag(props) {
-		return {
-			id: props.id,
-			index: props.index
-		}
-	}
-}
-
-const todoTarget = {
-	hover(props, monitor, component) {
-
-		if (!component) {
-			return null;
-		}
-		const dragIndex = monitor.getItem().index;
-		const hoverIndex = props.index;
-
-		// Don't replace items with themselves
-		if (dragIndex === hoverIndex) {
-			return ;
-		}
-
-		// Determine rectangle on screen
-		const hoverBoundingRect = findDOMNode(component).getBoundingClientRect();
-
-		// Get vertical middle
-		const hoverMiddleY = (hoverBoundingRect.bottom - hoverBoundingRect.top) / 2;
-
-		// Determine mouse position
-		const clientOffset = monitor.getClientOffset();
-
-		// Get pixels to the top
-		const hoverClientY = clientOffset.y - hoverBoundingRect.top;
-
-		// Only perform the move when the mouse has crossed half of the items height
-		// When dragging downwards, only move when the cursor is below 50%
-		// When dragging upwards, only move when the cursor is above 50%
-
-		// Dragging downwards
-		if (dragIndex < hoverIndex && hoverClientY < hoverMiddleY) {
-			return ;
-		}
-
-		// Dragging upwards
-		if (dragIndex > hoverIndex && hoverClientY > hoverMiddleY) {
-			return ;
-        }
-
-		// Time to actually perform the action
-		props.moveTodo(dragIndex, hoverIndex);
-
-		// Note: we're mutating the monitor item here!
-		// Generally it's better to avoid mutations,
-		// but it's good here for the sake of performance
-		// to avoid expensive index searches.
-		monitor.getItem().index = hoverIndex;
-	}
-}
 
 class TodoItem extends Component {
 
@@ -93,19 +28,18 @@ class TodoItem extends Component {
         updateDeadline: PropTypes.func.isRequired
     }
 
-    //creates a reference to the DOMNode for use when mounted
-    setListRef = element => {
-        this.listRef = element;
-    };
-
     //sets firstLoad to false after the animation plays on first render
     //this prevents the animation from replaying when dragging and editing
     componentDidMount() {
         if (this.props.firstLoad) {
-            setTimeout(() => {
+            this.animationTimer = setTimeout(() => {
                 this.props.toggleBool(this.props.index, 'firstLoad');
             }, 500);
         }
+    }
+
+    componentWillUnmount() {
+        clearTimeout(this.animationTimer);
     }
 
     daysUntil = (date) => {
@@ -133,8 +67,7 @@ class TodoItem extends Component {
                 updateTodo,
                 updateDeadline,
                 isDragging,
-                connectDragSource,
-                connectDropTarget } = this.props;
+                listRef } = this.props;
 
         const completeToggle = (e) => {
             if (isComplete) {
@@ -156,7 +89,7 @@ class TodoItem extends Component {
         //sets the opacity to 0 
         const opacity = isDragging ? 0 : 1;
 
-        let element = <li className={firstLoad ? "todoItem scale-in-center" : "todoItem"} ref={this.setListRef} style={{ opacity }}>
+        return <li className={firstLoad ? "todoItem scale-in-center" : "todoItem"} ref={listRef} style={{ opacity }}>
             <button className="dragTodo"><img src="/todoList/img/drag.svg" alt="Drag todo item" /></button>
             {
                 isEditing ?
@@ -206,22 +139,45 @@ class TodoItem extends Component {
             </div>
         </li>;
 
-        if (isEditing) {
-            return element;
-        }
-        else {
-            return connectDragSource( connectDropTarget( element ) );
-        }
     }
 }
 
-//fancy export for react-dnd using lodash flow
-export default flow([
-    DragSource(ItemTypes.TODO, todoSource, (connect, monitor) => ({
-      connectDragSource: connect.dragSource(),
-      isDragging: monitor.isDragging(),
-    })),
-    DropTarget(ItemTypes.TODO, todoTarget, connect => ({
-      connectDropTarget: connect.dropTarget(),
-    }))
-  ])(TodoItem);
+export default function DraggableTodoItem(props) {
+    const listRef = useRef(null);
+    const [{ isDragging }, drag] = useDrag(() => ({
+        type: ItemTypes.TODO,
+        item: () => ({ id: props.id, index: props.index }),
+        canDrag: !props.isEditing,
+        collect: monitor => ({ isDragging: monitor.isDragging() }),
+    }), [props.id, props.index, props.isEditing]);
+
+    const [, drop] = useDrop(() => ({
+        accept: ItemTypes.TODO,
+        canDrop: () => !props.isEditing,
+        hover(item, monitor) {
+            if (!listRef.current || props.isEditing || item.index === props.index) {
+                return;
+            }
+
+            const rect = listRef.current.getBoundingClientRect();
+            const clientOffset = monitor.getClientOffset();
+            if (!clientOffset) {
+                return;
+            }
+            const middleY = (rect.bottom - rect.top) / 2;
+            const pointerY = clientOffset.y - rect.top;
+            if (item.index < props.index && pointerY < middleY) {
+                return;
+            }
+            if (item.index > props.index && pointerY > middleY) {
+                return;
+            }
+
+            props.moveTodo(item.index, props.index);
+            item.index = props.index;
+        },
+    }), [props.index, props.isEditing, props.moveTodo]);
+
+    drag(drop(listRef));
+    return <TodoItem {...props} listRef={listRef} isDragging={isDragging} />;
+}

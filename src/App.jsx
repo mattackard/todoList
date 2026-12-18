@@ -7,11 +7,10 @@ import TextInput from './components/TextInput';
 import Filters from './components/Filters';
 
 //react dnd imports
-import { DragDropContext } from 'react-dnd';
-import MultiBackend from 'react-dnd-multi-backend';
-import HTML5toTouch from 'react-dnd-multi-backend/lib/HTML5toTouch';
+import { DndProvider } from 'react-dnd-multi-backend';
+import { HTML5toTouch } from 'rdndmb-html5-to-touch';
 
-class App extends Component {
+export class App extends Component {
 
   state = {
     todo: [ ],
@@ -102,8 +101,7 @@ class App extends Component {
           ...this.state.todo.slice(0, indexToDelete),
           ...this.state.todo.slice(indexToDelete + 1)
         ]
-      });
-      this.updateFilters();
+      }, this.updateFilters);
     }, 400);
   }
 
@@ -127,10 +125,7 @@ class App extends Component {
             }
             return todo;
           })
-        });
-
-        //remove unused filters here by checking with state
-        this.updateFilters();
+        }, this.updateFilters);
       }, 200);
     }
     else {
@@ -414,4 +409,10 @@ class App extends Component {
   }
 }
 
-export default DragDropContext(MultiBackend(HTML5toTouch))(App);
+export default function AppWithDragDrop() {
+  return (
+    <DndProvider options={HTML5toTouch}>
+      <App />
+    </DndProvider>
+  );
+}
